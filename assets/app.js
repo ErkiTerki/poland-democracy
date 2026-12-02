@@ -125,32 +125,6 @@ async function driveAction(btn) {
     toast(`Linked${name ? ` <strong>${esc(name)}</strong>` : ""}.`);
   };
   const mode = btn.dataset.drive;
-  // "Add a link": a small inline box (address + optional text) that inserts [text](address) at the cursor.
-  if (mode === "link") {
-    let box = row.querySelector(".link-add");
-    if (box) { box.remove(); return; }
-    row.insertAdjacentHTML("beforeend", `<span class="link-add">
-      <input type="text" inputmode="url" class="la-url" placeholder="https://…" aria-label="Link address">
-      <input type="text" class="la-text" placeholder="Text to show (optional)" aria-label="Link text">
-      <button type="button" class="btn primary" data-drive="link-insert">Insert</button>
-      <button type="button" class="btn ghost" data-drive="link">Cancel</button></span>`);
-    box = row.querySelector(".link-add");
-    box.querySelectorAll("input").forEach((i) => i.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); box.querySelector("[data-drive=link-insert]").click(); }
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); box.remove(); target.focus(); }
-    }));
-    box.querySelector(".la-url").focus();
-    return;
-  }
-  if (mode === "link-insert") {
-    const box = row.querySelector(".link-add");
-    let url = box.querySelector(".la-url").value.trim();
-    if (!url) { box.querySelector(".la-url").focus(); return toast("Paste or type the link's address first.", "err"); }
-    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = "https://" + url;
-    const label = box.querySelector(".la-text").value.trim() || url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
-    box.remove();
-    return put(url, label);
-  }
   if (mode === "open") return window.open(DRIVE_FOLDER_URL, "_blank", "noopener");
   if (mode === "paste") {
     try {
@@ -301,13 +275,14 @@ const FORMS = {
     ],
   },
   notes: {
-    noun: "note", dir: "content/notes", order: ["title", "author", "updated"],
+    noun: "note", dir: "content/notes", order: ["title", "author", "updated", "link"],
     base: (f) => [slug(f.author).split("-")[0], slug(f.title)].filter(Boolean).join("-"),
     stamp: (f) => { const d = new Date(); f.updated = `${iso(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`; },
     fields: [
       { k: "title", label: "Headline", type: "text", req: true, ph: "e.g. Notes from the Latitudes kick-off" },
       { k: "author", label: "Written by", type: "text", list: "owners", def: () => Store.auth?.name || "" },
-      { k: "body", label: "Notes (Markdown works: **bold**, - lists, ## headings)", type: "textarea", rows: 14, drive: true },
+      { k: "body", label: "Notes (Markdown works: **bold**, - lists, ## headings)", type: "textarea", rows: 14 },
+      { k: "link", label: "Link (optional)", type: "url", drive: true, ph: "https://… (a website, a Drive file, slides…)" },
     ],
   },
   overview: {
@@ -450,7 +425,7 @@ function fieldHtml(f, val) {
   const cls = `field${f.half ? " half" : ""}${f.showIf ? " cond" : ""}`;
   const attrs = `name="${f.k}" ${f.req ? "required" : ""} ${f.ph ? `placeholder="${esc(f.ph)}"` : ""}`;
   const dataIf = f.showIf ? ` data-if="${f.showIf}"${f.showIfValue ? ` data-if-val="${esc(f.showIfValue)}"` : ""}` : "";
-  if (f.type === "textarea") return `<label class="${cls}"${dataIf}><span>${esc(f.label)}${f.req || f.mark ? ' <em class="req">*</em>' : ""}</span><textarea ${attrs} rows="${f.rows || 5}">${esc(v)}</textarea>${f.drive ? `<span class="attach-row"><button type="button" class="btn drive-btn link-btn" data-drive="link">🔗 Add a link</button>${pickerOn() ? `<button type="button" class="btn drive-btn" data-drive="pick">${DRIVE_ICON} Attach a file from Drive</button>` : `<button type="button" class="btn drive-btn" data-drive="open">${DRIVE_ICON} Open team Drive ↗</button><button type="button" class="btn ghost paste-btn" data-drive="paste">Paste file link</button><small class="drive-hint">Adds the copied Drive link where your cursor is.</small>`}</span>` : ""}</label>`;
+  if (f.type === "textarea") return `<label class="${cls}"${dataIf}><span>${esc(f.label)}${f.req || f.mark ? ' <em class="req">*</em>' : ""}</span><textarea ${attrs} rows="${f.rows || 5}">${esc(v)}</textarea>${f.drive ? `<span class="attach-row">${pickerOn() ? `<button type="button" class="btn drive-btn" data-drive="pick">${DRIVE_ICON} Attach a file from Drive</button>` : `<button type="button" class="btn drive-btn" data-drive="open">${DRIVE_ICON} Open team Drive ↗</button><button type="button" class="btn ghost paste-btn" data-drive="paste">Paste file link</button><small class="drive-hint">Adds the copied Drive link where your cursor is.</small>`}</span>` : ""}</label>`;
   if (f.drive) return `<div class="${cls}"${dataIf}><span class="field-label">${esc(f.label)}</span>${linkRow(f.k, v, f.ph)}</div>`;
   if (f.type === "select") return `<label class="${cls}"${dataIf}><span>${esc(f.label)}${f.req ? ' <em class="req">*</em>' : ""}</span><select ${attrs}>${(typeof f.opts === "function" ? f.opts(v) : f.opts).map(([k, l]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
   if (f.type === "checkbox") return `<label class="${cls} check"${dataIf}><input type="checkbox" name="${f.k}" ${v ? "checked" : ""}><span>${esc(f.label)}</span></label>`;
@@ -1153,7 +1128,7 @@ function viewNotes() {
       <div class="note-title">${esc(n.title || n.id)}</div>
       <p class="note-ex">${esc(excerpt(n.body)) || '<span class="muted">Empty note</span>'}</p>
       <div class="note-meta"><span class="avatar" title="${esc(n.author || "Unknown")}">${n.author ? esc(initials(n.author)) : "?"}</span>
-        <span class="note-by">${esc(n.author || "Unknown")}</span>${n.updated ? `<span class="note-saved">Saved ${esc(fmtSaved(n.updated))}</span>` : ""}</div>
+        <span class="note-by">${esc(n.author || "Unknown")}</span>${n.link ? '<span class="note-link">🔗 Link</span>' : ""}${n.updated ? `<span class="note-saved">Saved ${esc(fmtSaved(n.updated))}</span>` : ""}</div>
     </button>`).join("")}</div>`;
 }
 
@@ -1529,7 +1504,7 @@ document.addEventListener("click", (e) => {
   }
   if (d.note) {
     const n = find("notes", d.note);
-    return viewModal({ title: n.title, body: n.body, accent: false, edit: { collection: "notes", item: n },
+    return viewModal({ title: n.title, body: n.body, link: n.link, linkLabel: "Open link ↗", accent: false, edit: { collection: "notes", item: n },
       facts: `${chip(n.author || "Unknown", "slate")}${n.updated ? chip("Last saved " + fmtSaved(n.updated)) : ""}` });
   }
   if (d.paper) {
