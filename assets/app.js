@@ -1277,7 +1277,7 @@ function openOwner(id) {
   const o = find("outreach", id);
   const st = poStage(o);
   viewModal({ title: o.title, body: poSplit(o.body).notes, accent: false, edit: { collection: "outreach", item: o },
-    actions: `<button class="btn primary" data-move="${esc(o.id)}">Move to another stage…</button>`,
+    actions: `<button class="btn primary" data-move="${esc(o.id)}">Move to another stage…</button><button class="btn ghost" data-poupdate="${esc(o.id)}">+ Add update</button>`,
     facts: `${chip(PO_STAGES[st].label, PO_STAGES[st].chip)}${o.contact ? chip(o.contact, "slate") : ""}${who(o.owner)}${o.contacted ? chip("Contacted " + fmtDate(o.contacted, { day: "numeric", month: "long" })) : ""}`,
     extra: (o.reach ? `<p class="po-reach">${reachHtml(o.reach)}</p>` : "") + poHistory(o) });
 }
@@ -1307,7 +1307,7 @@ function poHistory(o) {
   const { log } = poSplit(o.body);
   const first = `<li><span class="h-stage">${esc(PO_STAGES.contacted.label)}</span><span class="h-meta">${o.contacted ? esc(fmtDate(o.contacted, { day: "numeric", month: "short", year: "numeric" })) : ""}${o.owner ? " · " + esc(o.owner) : ""}</span></li>`;
   return `<div class="po-history"><h3>History</h3><ol>${first}${log.map((e, i) => `
-    <li><span class="h-stage">${esc(e.stage)}</span><span class="h-meta">${esc(e.date)} · ${esc(e.who)}</span>
+    <li class="${e.stage === PO_UPDATE ? "is-update" : ""}"><span class="h-stage">${esc(e.stage)}</span><span class="h-meta">${esc(e.date)} · ${esc(e.who)}</span>
       <button class="h-edit" type="button" data-logedit="${esc(o.id)}" data-i="${i}">Edit</button>
       <p>${esc(e.text)}</p></li>`).join("")}</ol></div>`;
 }
@@ -1359,6 +1359,52 @@ function logEditDialog(id, i) {
 }
 
 // Moving an owner to another stage always needs a short account of what happened; it's added to the owner's log.
+// An update for the timeline that doesn't change the stage (a follow-up email, a reply, a date fixed…).
+const PO_UPDATE = "Update";
+function updateDialog(id) {
+  const o = find("outreach", id);
+  if (!o) return;
+  showModal(`
+    <div class="modal-top"></div>
+    <h2 class="modal-title" id="modal-title">Add an update</h2>
+    <p class="tick-task">${esc(o.title)} · stays at ${esc(PO_STAGES[poStage(o)].label)}</p>
+    <form class="form" id="upd-form" autocomplete="off">
+      <label class="field"><span>What's new? <em class="req">*</em></span><textarea name="details" rows="5"></textarea></label>
+      <label class="field half"><span>Date</span><input type="date" name="date" value="${todayIso()}"></label>
+      <p class="form-error" hidden></p>
+      <div class="tick-actions">
+        <button class="btn primary" type="submit">Add update</button>
+        <button class="btn ghost" type="button" data-close>Cancel</button>
+      </div>
+    </form>`);
+  const form = document.getElementById("upd-form");
+  const err = form.querySelector(".form-error");
+  form.elements.details.focus();
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const details = form.elements.details.value.trim();
+    if (!details) { err.hidden = false; err.textContent = "Write the update first."; return form.elements.details.focus(); }
+    const btn = form.querySelector("[type=submit]");
+    form.querySelectorAll("button").forEach((b) => (b.disabled = true)); btn.textContent = "Saving…";
+    try {
+      const r = await Store.read(o.path);
+      if (!r) throw new Error("That project owner no longer exists.");
+      const fields = { ...r.item }; delete fields.id; delete fields.path;
+      const parts = poSplit(fields.body);
+      parts.log.push({ date: poDateLabel(form.elements.date.value || todayIso()), stage: PO_UPDATE, who: Store.auth.name || Store.auth.login, text: details });
+      fields.body = poJoin(parts.notes, parts.log);
+      const text = Store.serialize(fields, FORMS.outreach.order);
+      await Store.write(o.path, text, `outreach: update on "${fields.title}" (via site, @${Store.auth.login})`, r.sha);
+      applyLocal("outreach", o.path, Store.parse(text, o.path));
+      openOwner(id);
+      toast("<strong>Update added.</strong> Live for everyone in about a minute.");
+    } catch (ex) {
+      form.querySelectorAll("button").forEach((b) => (b.disabled = false)); btn.textContent = "Add update";
+      err.hidden = false; err.textContent = ex.status === 401 ? "Your token was rejected (expired?). Connect again." : ex.message;
+    }
+  });
+}
+
 function moveDialog(id, preset) {
   const o = find("outreach", id);
   if (!o) return;
@@ -1450,7 +1496,7 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("a.out-link")) return; // a link inside a card opens the link, not the card
   const driveBtn = e.target.closest("[data-drive]");
   if (driveBtn) { e.preventDefault(); return driveAction(driveBtn); }
-  const el = e.target.closest("[data-retime],[data-skip],[data-po],[data-move],[data-logedit],[data-result],[data-tick],[data-ev],[data-add],[data-edit],[data-task],[data-paper],[data-note],[data-owner],[data-author],[data-cal],[data-status],[data-action],[data-copy],[data-connect],#auth-btn");
+  const el = e.target.closest("[data-poupdate],[data-retime],[data-skip],[data-po],[data-move],[data-logedit],[data-result],[data-tick],[data-ev],[data-add],[data-edit],[data-task],[data-paper],[data-note],[data-owner],[data-author],[data-cal],[data-status],[data-action],[data-copy],[data-connect],#auth-btn");
   if (!el) return;
   const d = el.dataset;
   if (el.id === "auth-btn" || d.connect !== undefined) return connectModal();
@@ -1467,6 +1513,7 @@ document.addEventListener("click", (e) => {
   if (d.retime) return requireAuth(() => retimeDialog(d.retime, d.on));
   if (d.skip) return requireAuth(() => skipOccurrence(d.skip, d.on, el));
   if (d.move) return requireAuth(() => moveDialog(d.move, d.stage));
+  if (d.poupdate) return requireAuth(() => updateDialog(d.poupdate));
   if (d.logedit) return requireAuth(() => logEditDialog(d.logedit, +d.i));
   if (d.result) {
     const r = find("results", d.result);

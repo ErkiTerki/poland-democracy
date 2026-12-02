@@ -719,3 +719,7 @@ dialog.lowered { position: fixed; inset: 0; margin: auto; z-index: 900; visibili
 
 
 .note-link { font-size: 0.78rem; font-weight: 600; color: var(--red); }
+
+/* Project owner history: updates that don't change the stage */
+.po-history li.is-update::before { background: var(--surface); border: 2px solid var(--muted); width: 8px; height: 8px; }
+.po-history li.is-update .h-stage { color: var(--text-2); font-weight: 500; }
