@@ -716,3 +716,7 @@ dialog.lowered { position: fixed; inset: 0; margin: auto; z-index: 900; visibili
 .po-next { border: 1px solid var(--tone); background: var(--tone-soft); color: var(--tone); font: 600 0.8rem var(--sans); padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s; }
 .po-next:hover { background: var(--tone); color: var(--surface); }
 .po-done { font-size: 0.8rem; font-weight: 600; color: var(--green); }
+
+/* Notes: "Add a link" inline box */
+.link-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; width: 100%; padding: 10px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-2); }
+.link-add input { flex: 1 1 200px; min-width: 0; }
