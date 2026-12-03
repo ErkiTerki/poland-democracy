@@ -125,7 +125,10 @@ const Store = (() => {
     save(PENDING, list);
   }
   function applyPending(site) {
-    const list = load(PENDING, []).filter((p) => Date.now() - p.at < PENDING_TTL);
+    // Keep only edits newer than this build of the site: older ones are already in it (or were undone since,
+    // e.g. a task someone else deleted or merged), so they must not be shown on top of it.
+    const built = Number(site.built) || 0;
+    const list = load(PENDING, []).filter((p) => Date.now() - p.at < PENDING_TTL && p.at > built);
     save(PENDING, list);
     for (const p of list) {
       if (p.collection === "overview") { if (p.item) site.overview = p.item; continue; }

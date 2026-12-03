@@ -72,6 +72,8 @@ def main():
     if errors:
         print("\n".join(errors), file=sys.stderr)
         sys.exit(1)
+    # When this build ran (ms since epoch): local edits made before it are already in here.
+    site["built"] = int(__import__("time").time() * 1000)
     (ROOT / "site.json").write_text(json.dumps(site, ensure_ascii=False, indent=1), encoding="utf-8")
     print("site.json: " + ", ".join(f"{len(site[n])} {n}" for n in COLLECTIONS))
 

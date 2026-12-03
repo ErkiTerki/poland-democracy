@@ -327,6 +327,12 @@ document.addEventListener("change", (e) => {
   if (!box || !box.checked) return;
   const all = box.closest(".picks").querySelectorAll("input[type=checkbox]");
   all.forEach((i) => { if (i !== box && (box.value === "Everyone" || i.value === "Everyone")) i.checked = false; });
+  // Every name ticked = the whole team: switch to "Everyone".
+  const names = [...all].filter((i) => i.value !== "Everyone");
+  if (box.value !== "Everyone" && names.length > 1 && names.every((i) => i.checked)) {
+    names.forEach((i) => (i.checked = false));
+    [...all].find((i) => i.value === "Everyone").checked = true;
+  }
 });
 // Everyone who appears anywhere on the hub, for the owner pickers.
 const teamNames = () => [...new Set([...SITE.tasks.map((t) => t.owner), ...SITE.notes.map((n) => n.author), ...SITE.papers.map((p) => p.owner),
@@ -461,7 +467,7 @@ async function openForm(collection, id, defaults = {}) {
     const path = collection === "overview" ? spec.fixedPath : find(collection, id).path;
     try {
       const r = await Store.read(path);
-      if (!r) { modal.close(); return toast("That item no longer exists. Someone may have deleted it.", "err"); }
+      if (!r) { modal.close(); applyLocal(collection, path, null); render(); return toast("That item no longer exists (someone deleted or merged it), so it's been removed from your view.", "err"); }
       current = r.item; sha = r.sha;
     } catch (e) { modal.close(); return toast(esc(e.message), "err"); }
   }
