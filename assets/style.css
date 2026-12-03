@@ -723,3 +723,14 @@ dialog.lowered { position: fixed; inset: 0; margin: auto; z-index: 900; visibili
 /* Project owner history: updates that don't change the stage */
 .po-history li.is-update::before { background: var(--surface); border: 2px solid var(--muted); width: 8px; height: 8px; }
 .po-history li.is-update .h-stage { color: var(--text-2); font-weight: 500; }
+
+/* Task form: pick one or more people */
+.people-field .picks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.pick { position: relative; cursor: pointer; }
+.pick input { position: absolute; opacity: 0; pointer-events: none; }
+.pick span { display: inline-block; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border-strong); font: 500 0.88rem var(--sans); color: var(--text-2); transition: background .15s, color .15s, border-color .15s; }
+.pick:hover span { border-color: var(--text-2); }
+.pick input:checked + span { background: var(--red); border-color: var(--red); color: #fff; }
+.pick input:focus-visible + span { outline: 2px solid var(--red); outline-offset: 2px; }
+.pick.team span { font-weight: 600; }
+.who + .who { margin-left: 4px; }

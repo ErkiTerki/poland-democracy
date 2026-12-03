@@ -190,7 +190,7 @@ const FORMS = {
     fields: [
       { k: "title", label: "Task", type: "text", req: true, ph: "e.g. Pull V-Dem intervals for Poland" },
       { k: "status", label: "Status", type: "select", half: true, def: "todo", opts: [["todo", "To do"], ["done", "Done"]] },
-      { k: "owner", label: "Owner (a name, or Everyone for a shared task)", type: "text", half: true, list: "owners", def: () => Store.auth?.name || "" },
+      { k: "owner", label: "Who's doing it? (pick one or more, or Everyone for a shared task)", type: "people", def: () => Store.auth?.name || "" },
       { k: "due", label: "Due date", type: "date", half: true },
       // Only when a task becomes done: its result, saved as a new file in Results (not on the task itself).
       { k: "_result", label: "1. Description of the result: what came out of this task? (required to mark it done)", type: "textarea", rows: 3, mark: true, virtual: true, showIf: "status", showIfValue: "done", onlyIf: (cur) => !cur || cur.status !== "done" },
@@ -313,11 +313,25 @@ const chip = (text, cls = "") => (text ? `<span class="chip ${cls}">${esc(text)}
 // "Everyone" (or All / Team) marks a shared task: the umbrella over a round of individual tasks.
 const isTeam = (owner) => /^(everyone|all|team|whole team)$/i.test(String(owner || "").trim());
 const hue = (name) => [...String(name)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+// A task can have several owners: "Erik, Francesco".
+const peopleOf = (owner) => String(owner || "").split(/\s*(?:,|&|\+)\s*/).map((x) => x.trim()).filter(Boolean);
+const hasPerson = (owner, name) => peopleOf(owner).some((p) => p.toLowerCase() === String(name).toLowerCase());
 const who = (owner) => {
   if (!owner) return '<span class="who none">Unassigned</span>';
   if (isTeam(owner)) return '<span class="who team"><i></i>Everyone</span>';
-  return `<span class="who" style="--h:${hue(owner.trim().toLowerCase())}"><i></i>${esc(owner)}</span>`;
+  return peopleOf(owner).map((o) => `<span class="who" style="--h:${hue(o.toLowerCase())}"><i></i>${esc(o)}</span>`).join("");
 };
+// In the people picker, "Everyone" and individual names exclude each other.
+document.addEventListener("change", (e) => {
+  const box = e.target.closest(".people-field input[type=checkbox]");
+  if (!box || !box.checked) return;
+  const all = box.closest(".picks").querySelectorAll("input[type=checkbox]");
+  all.forEach((i) => { if (i !== box && (box.value === "Everyone" || i.value === "Everyone")) i.checked = false; });
+});
+// Everyone who appears anywhere on the hub, for the owner pickers.
+const teamNames = () => [...new Set([...SITE.tasks.map((t) => t.owner), ...SITE.notes.map((n) => n.author), ...SITE.papers.map((p) => p.owner),
+  ...SITE.datasets.map((d) => d.owner), ...(SITE.outreach || []).map((o) => o.owner), Store.auth?.name]
+  .flatMap(peopleOf).filter((o) => o && !isTeam(o) && !/^(unassigned|team|unknown)$/i.test(o)))].sort();
 const find = (collection, id) => SITE[collection].find((x) => x.id === id);
 
 // ---------- modal + toast ----------
@@ -422,6 +436,12 @@ function renderAuth() {
 // ---------- forms ----------
 function fieldHtml(f, val) {
   const v = val === "none" && f.k === "output" ? "" : val ?? "";
+  if (f.type === "people") {
+    const picked = isTeam(v) ? ["Everyone"] : peopleOf(v);
+    const names = [...new Set([...teamNames(), ...picked.filter((p) => p !== "Everyone")])].sort();
+    const box = (name, extra = "") => `<label class="pick${extra}"><input type="checkbox" name="${f.k}" value="${esc(name)}" ${picked.some((p) => p.toLowerCase() === name.toLowerCase()) ? "checked" : ""}><span>${esc(name)}</span></label>`;
+    return `<div class="field people-field"><span class="field-label">${esc(f.label)}</span><div class="picks">${box("Everyone", " team")}${names.map((n) => box(n)).join("")}</div></div>`;
+  }
   const cls = `field${f.half ? " half" : ""}${f.showIf ? " cond" : ""}`;
   const attrs = `name="${f.k}" ${f.req ? "required" : ""} ${f.ph ? `placeholder="${esc(f.ph)}"` : ""}`;
   const dataIf = f.showIf ? ` data-if="${f.showIf}"${f.showIfValue ? ` data-if-val="${esc(f.showIfValue)}"` : ""}` : "";
@@ -446,7 +466,7 @@ async function openForm(collection, id, defaults = {}) {
     } catch (e) { modal.close(); return toast(esc(e.message), "err"); }
   }
   const shown = spec.fields.filter((f) => !f.onlyIf || f.onlyIf(current));
-  const owners = [...new Set([...SITE.tasks.map((t) => t.owner), ...SITE.notes.map((n) => n.author), ...SITE.papers.map((p) => p.owner), ...SITE.datasets.map((d) => d.owner), ...(SITE.outreach || []).map((o) => o.owner), Store.auth?.name].filter((o) => o && o !== "unassigned" && o !== "team"))];
+  const owners = teamNames();
   const values = (f) => {
     if (current) return f.k === "body" && spec.bodyView ? spec.bodyView(current) : current[f.k];
     if (f.k in defaults) return defaults[f.k];
@@ -480,7 +500,11 @@ async function openForm(collection, id, defaults = {}) {
     const extra = {};
     for (const f of shown) {
       const el = form.elements[f.k];
-      let v = f.type === "checkbox" ? (el.checked ? f.value : "") : el.value.trim();
+      let v;
+      if (f.type === "people") {
+        const picked = [...form.querySelectorAll(`input[name="${f.k}"]:checked`)].map((i) => i.value);
+        v = picked.includes("Everyone") ? "Everyone" : picked.join(", ");
+      } else v = f.type === "checkbox" ? (el.checked ? f.value : "") : el.value.trim();
       if (f.showIf && !condOn(f.showIf, f.showIfValue)) v = "";
       if (f.virtual) { extra[f.k] = v; continue; }
       if (v === "" && f.k !== "body") delete fields[f.k]; else fields[f.k] = v;
@@ -874,13 +898,13 @@ const relDue = (d) => {
 // Filter bar: "All" = every task, "Everyone" = only the shared tasks, a name = only that person's tasks.
 const TEAM = "__team__";
 function ownerFilter(tasks) {
-  const owners = [...new Set(tasks.map((t) => t.owner).filter((o) => o && !isTeam(o)))].sort();
+  const owners = [...new Set(tasks.flatMap((t) => (isTeam(t.owner) ? [] : peopleOf(t.owner))))].sort();
   const hasTeam = tasks.some((t) => isTeam(t.owner));
   if (view.owner && view.owner !== TEAM && !owners.includes(view.owner)) view.owner = "";
   if (view.owner === TEAM && !hasTeam) view.owner = "";
   const btn = (val, label) => `<button data-owner="${esc(val)}" class="${view.owner === val ? "on" : ""}">${esc(label)}</button>`;
   return {
-    keep: (t) => !view.owner || (view.owner === TEAM ? isTeam(t.owner) : t.owner === view.owner),
+    keep: (t) => !view.owner || (view.owner === TEAM ? isTeam(t.owner) : hasPerson(t.owner, view.owner)),
     html: owners.length + (hasTeam ? 1 : 0) > 1 ? `<div class="toolbar"><div class="seg" role="group" aria-label="Filter by owner">
       ${btn("", "All")}${hasTeam ? btn(TEAM, "Everyone") : ""}${owners.map((o) => btn(o, o)).join("")}
     </div></div>` : "",
@@ -918,7 +942,7 @@ function viewTasks() {
   return `${head}${filter.html}
     <div class="rounds">${groups.map((g) => {
       const late = g.date && g.date < today;
-      const people = new Set(g.items.map((t) => t.owner).filter(Boolean)).size;
+      const people = new Set(g.items.flatMap((t) => peopleOf(t.owner))).size;
       return `<section class="round${late ? " late" : ""}">
         <header class="round-head">
           <div><div class="round-label">${g.date ? "Due" : "No deadline"}</div>
@@ -941,7 +965,7 @@ function viewPast() {
   const shown = done.filter(filter.keep);
   const groups = rounds(shown).sort((a, b) => (b.date || "0000").localeCompare(a.date || "0000"));
   const counts = {};
-  for (const t of done) if (t.owner && !isTeam(t.owner)) counts[t.owner] = (counts[t.owner] || 0) + 1;
+  for (const t of done) if (t.owner && !isTeam(t.owner)) for (const o of peopleOf(t.owner)) counts[o] = (counts[o] || 0) + 1;
   const row = (t) => `<div class="past-row${isTeam(t.owner) ? " umbrella" : ""}" data-task="${esc(t.id)}" role="button" tabindex="0">
       <span class="past-check" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span>
       <span class="past-title">${isTeam(t.owner) ? '<span class="umbrella-tag">Shared goal</span>' : ""}${esc(t.title || t.id)}</span>
@@ -1086,7 +1110,7 @@ function viewPapers() {
   const row = (p) => {
     const t = taskOf(p);
     const sub = [p.url ? esc(p.url.replace(/^https?:\/\/(www\.)?/, "").split("/")[0]) : "",
-      t && t.owner !== p.owner ? `For ${isTeam(t.owner) ? "the shared task" : esc(t.owner || "?") + "'s task"}` : ""].filter(Boolean).join(" · ");
+      t && !hasPerson(t.owner, p.owner) ? `For ${isTeam(t.owner) ? "the shared task" : esc(t.owner || "?") + "'s task"}` : ""].filter(Boolean).join(" · ");
     return `<button class="row" data-paper="${esc(p.id)}">
       <div><div class="row-title">${esc(p.title)}</div>${sub ? `<div class="row-sub">${sub}</div>` : ""}</div>
       <div class="row-right">${p.owner ? who(p.owner) : ""}${p.body ? '<span class="has-notes" title="Has notes">Notes</span>' : ""}</div>
